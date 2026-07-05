@@ -1,0 +1,109 @@
+# TRPG 코어 엔진 설정. 시작 시 검증되며, 잘못된 값은 기동 실패로 이어진다.
+server:
+  host: 127.0.0.1
+  port: 8000
+
+database:
+  path: data/trpg.db
+
+rules:
+  path: rules/ruleset.md
+
+game:
+  language: ko            # DM 서사 언어
+  context_turns: 8        # 턴 루프에 재주입할 최근 턴 수
+  max_input_chars: 2000   # 플레이어 입력 길이 상한
+  max_players: 5          # 멀티 방 최대 인원
+  recover_turns: 12       # 재접속 시 복구할 최근 턴 수
+
+imagegen:
+  enabled: true
+  comfyui_url: http://127.0.0.1:8188
+  checkpoint: sd_xl_base_1.0.safetensors   # ComfyUI models/checkpoints 안의 파일명
+  width: 1024
+  height: 1024
+  steps: 20
+  cfg_scale: 7.0
+  negative_prompt: "text, watermark, low quality, deformed, blurry"
+  style_suffix: "fantasy illustration, detailed, dramatic lighting, concept art"
+  every_n_turns: 6        # N턴마다 주기 삽화
+  min_gap_turns: 3        # 삽화 간 최소 턴 간격 (씬 도입/처치 트리거는 예외)
+  timeout_s: 300
+  output_dir: data/images
+
+rag:
+  enabled: true
+  top_k: 3                # 턴/저작 컨텍스트에 주입할 상위 조각 수
+  min_score: 0.30         # 이 유사도 미만이면 주입하지 않음
+  chunk_chars: 1200       # 청크 최대 길이(문자)
+  sources:                # 색인 대상 (디렉토리 또는 파일, 프로젝트 루트 기준)
+    - data/lore
+    - rules/ruleset.md
+
+authoring:
+  lore_dir: data/lore     # 세계관 저작 산출물 저장 위치 (섹션별 .md)
+
+auth:
+  enabled: true           # false면 무인증(로컬 단독/테스트용). 인터넷 공개 시 true 권장
+  invite_code_env: TRPG_INVITE_CODE   # 가입 초대 코드 환경변수. 미설정이면 시작 시 자동 생성해 콘솔에 표시
+  session_ttl_hours: 720  # 로그인 유지 기간 (30일)
+  cookie_name: trpg_session
+
+llm:
+  # mode: auto  → 가용한 실제 백엔드 사용, 없으면 역할별로 폴백 후 최종 mock
+  # mode: mock  → 모든 역할을 mock으로 강제 (키 없이 전체 파이프라인 검증용)
+  mode: auto
+
+  nvidia:
+    base_url: https://integrate.api.nvidia.com/v1
+    api_key_env: NVIDIA_API_KEY   # 키는 환경변수로만. 하드코딩 금지.
+    rpm_limit: 40                 # 무료 티어 40 RPM → 요청 간 최소 간격으로 강제
+    timeout_s: 75                 # 스트리밍 청크 간 대기 상한 — 혼잡한 모델은 빨리 포기
+    max_retries: 1                # 재시도 1회 후 모델/백엔드 폴백으로 넘어간다
+    backoff_base_s: 1.0
+    # /v1/models 조회 결과와 대조해 앞에서부터 첫 매치를 선택 (서사용 큰 모델)
+    preferred_models:
+      - meta/llama-3.3-70b-instruct
+      - meta/llama-3.1-70b-instruct
+      - qwen/qwen2.5-72b-instruct
+      - mistralai/mixtral-8x22b-instruct-v0.1
+      - meta/llama-3.1-8b-instruct
+
+  ollama:
+    base_url: http://localhost:11434
+    timeout_s: 90
+    max_retries: 2
+    backoff_base_s: 0.5
+    # 설치된 모델과 대조해 앞에서부터 첫 매치 (유틸용 작은 모델 우선)
+    preferred_models:
+      - qwen2.5:1.5b-instruct
+      - qwen2.5:3b-instruct
+      - llama3.2:3b
+      - qwen2.5:7b-instruct
+      - qwen3:8b
+    # 임베딩 역할 전용 후보 (전용 임베딩 모델만 — 생성 모델은 제외)
+    preferred_embedding_models:
+      - nomic-embed-text
+      - mxbai-embed-large
+      - bge-m3
+      - snowflake-arctic-embed
+
+  # 역할 → 백엔드 라우팅. backend를 바꾸면 역할 전체를 로컬/클라우드로 몰 수 있다.
+  # model: null 이면 위 preferred_models 로 자동 선별.
+  roles:
+    narrative:            # DM 서사 (품질 우선)
+      backend: nvidia
+      fallback: ollama
+      model: null
+    util:                 # 의도 추출·개연성 검사 (속도 우선)
+      backend: ollama
+      fallback: nvidia
+      model: null
+    authoring:            # 저작(세계관·룰북 생성) — 품질 우선
+      backend: nvidia
+      fallback: ollama
+      model: null
+    embedding:            # RAG 임베딩 — 로컬 전용 임베딩 모델
+      backend: ollama
+      fallback: null
+      model: null

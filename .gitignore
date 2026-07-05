@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# 비밀/로컬 설정 — 절대 커밋 금지
+.env
+.env.local
+
+# 런타임 데이터 (DB·생성 이미지·저작 lore·룰셋 백업)
+data/
+rules/*.bak-*
+
+# 가상환경
+.venv/
+venv/

@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>모험 — 잿불 공방</title>
+<link rel="stylesheet" href="/css/style.css">
+<link rel="stylesheet" href="/css/play.css">
+<script src="/js/auth.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="ember">◆</span> 잿불 공방 <small>Emberforge</small></div>
+  <nav>
+    <a href="/">홈</a>
+    <a href="/authoring.html">저작</a>
+    <a href="/play.html" class="active">플레이</a>
+  </nav>
+</header>
+
+<!-- ===== 로비 ===== -->
+<main class="lobby" id="view-lobby">
+  <div class="lobby-grid">
+    <!-- 방 만들기 -->
+    <section class="panel">
+      <h2>방 만들기</h2>
+      <label>캠페인
+        <select id="camp-select"><option value="">— 불러오는 중 —</option></select>
+      </label>
+      <button class="btn" id="btn-new-camp">+ 새 캠페인</button>
+
+      <h3>내 캐릭터</h3>
+      <div id="char-list" class="char-list"><div class="muted">캠페인을 선택하세요</div></div>
+      <button class="btn" id="btn-new-char">+ 새 캐릭터 만들기</button>
+
+      <button class="btn primary big" id="btn-create-room" disabled>방 만들기 →</button>
+    </section>
+
+    <!-- 방 참가 -->
+    <section class="panel">
+      <h2>방 참가</h2>
+      <p class="muted">친구가 공유한 6자리 접속 코드를 입력하세요.</p>
+      <input type="text" id="join-code" placeholder="접속 코드 (예: AB12CD)" maxlength="6" style="text-transform:uppercase">
+      <div id="join-info" class="join-info"></div>
+      <h3>참가할 캐릭터</h3>
+      <div id="join-char-list" class="char-list"><div class="muted">코드를 먼저 입력하세요</div></div>
+      <button class="btn primary big" id="btn-join-room" disabled>참가하기 →</button>
+    </section>
+  </div>
+  <footer class="statusline" id="lobby-status">서버 상태 확인 중…</footer>
+</main>
+
+<!-- ===== 캐릭터 생성 모달 ===== -->
+<div class="modal-backdrop" id="char-modal" hidden>
+  <div class="modal">
+    <h2>캐릭터 생성</h2>
+    <label>이름 <input type="text" id="cc-name" maxlength="30" placeholder="예: 카이"></label>
+    <div class="cc-row">
+      <label>종족
+        <select id="cc-race"><option>인간</option><option>엘프</option><option>드워프</option><option>하플링</option><option>하프오크</option></select>
+      </label>
+      <label>직업
+        <select id="cc-class"><option value="fighter">전사</option><option value="rogue">도적</option><option value="ranger">레인저</option><option value="cleric">성직자</option></select>
+      </label>
+    </div>
+    <div class="cc-abilities">
+      <div class="cc-ability-head">
+        <span>능력치 배분 (표준 배열)</span>
+        <span class="cc-budget">남은 값: <b id="cc-remaining"></b></span>
+      </div>
+      <div id="cc-ability-rows"></div>
+      <p class="muted cc-hint">표준 배열 15·14·13·12·10·8을 각 능력치에 하나씩 배정합니다. 상한은 룰셋에 따라 20.</p>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" id="cc-cancel">취소</button>
+      <button class="btn primary" id="cc-create" data-busy-label="생성 중">생성</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 게임 화면 ===== -->
+<main class="game" id="view-game" hidden>
+  <div class="game-topbar">
+    <span class="room-code">방 <b id="g-room-code"></b></span>
+    <button class="btn tiny" id="btn-copy-code" title="접속 코드 복사">코드 복사</button>
+    <span class="conn-status" id="g-conn">연결 중…</span>
+    <span class="spacer"></span>
+    <span id="g-scene" class="scene-label"></span>
+    <button class="btn tiny" id="btn-leave">나가기</button>
+  </div>
+
+  <div class="game-grid">
+    <!-- 좌: 캐릭터 시트 -->
+    <aside class="col-left" id="char-sheet">
+      <div class="muted">캐릭터 로딩…</div>
+    </aside>
+
+    <!-- 중앙: 서사 로그 + 입력 -->
+    <section class="col-center">
+      <div class="narration-log" id="narration-log"></div>
+      <div class="dice-tray" id="dice-tray"></div>
+      <div class="action-bar">
+        <input type="text" id="action-input" placeholder="행동을 입력…  (예: 고블린을 공격한다)" autocomplete="off">
+        <button class="btn primary" id="btn-act" data-busy-label="진행 중">행동</button>
+      </div>
+      <div class="turn-hint" id="turn-hint"></div>
+    </section>
+
+    <!-- 우: 파티/이니셔티브 + 삽화 -->
+    <aside class="col-right">
+      <div class="party-box">
+        <h3>파티 <span id="combat-badge" class="combat-badge" hidden></span></h3>
+        <div id="party-list"></div>
+      </div>
+      <div class="image-box">
+        <h3>삽화</h3>
+        <div id="image-panel" class="image-panel"><div class="muted">아직 삽화가 없습니다</div></div>
+      </div>
+    </aside>
+  </div>
+</main>
+
+<div id="toast"></div>
+<script src="/js/api.js"></script>
+<script src="/js/play.js"></script>
+</body>
+</html>

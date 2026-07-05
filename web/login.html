@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>로그인 — 잿불 공방</title>
+<link rel="stylesheet" href="/css/style.css">
+<style>
+  .auth-wrap { max-width: 400px; margin: 8vh auto; padding: 0 20px; }
+  .auth-card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 28px; }
+  .auth-card h1 { margin: 0 0 4px; color: var(--gold-bright); font-size: 1.5rem; }
+  .auth-sub { color: var(--ink-dim); font-size: .9rem; margin-bottom: 20px; }
+  .auth-card label { display: block; color: var(--ink-dim); font-size: .88rem; margin: 12px 0 4px; }
+  .auth-card input { width: 100%; padding: 10px 12px; }
+  .auth-card .btn { width: 100%; justify-content: center; margin-top: 20px; padding: 12px; }
+  .auth-toggle { text-align: center; margin-top: 16px; font-size: .88rem; color: var(--ink-dim); }
+  .auth-err { color: var(--danger); font-size: .86rem; margin-top: 12px; min-height: 1.1em; }
+  .invite-row { display: none; }
+  .brand-head { text-align: center; margin-bottom: 24px; }
+  .brand-head .ember { color: var(--ember); font-size: 1.6rem; }
+</style>
+</head>
+<body>
+<div class="auth-wrap">
+  <div class="brand-head"><span class="ember">◆</span> <span style="font-family:Georgia,serif;font-size:1.2rem;color:var(--gold)">잿불 공방</span></div>
+  <div class="auth-card">
+    <h1 id="auth-title">로그인</h1>
+    <div class="auth-sub" id="auth-sub">친구 서버에 접속하려면 로그인하세요.</div>
+
+    <label>아이디 <input type="text" id="au-user" maxlength="20" autocomplete="username" placeholder="2~20자"></label>
+    <label>비밀번호 <input type="password" id="au-pass" maxlength="200" autocomplete="current-password" placeholder="4자 이상"></label>
+    <div class="invite-row" id="invite-row">
+      <label>초대 코드 <input type="text" id="au-invite" maxlength="100" placeholder="호스트에게 받은 코드"></label>
+    </div>
+
+    <div class="auth-err" id="auth-err"></div>
+    <button class="btn primary" id="au-submit" data-busy-label="처리 중">로그인</button>
+
+    <div class="auth-toggle">
+      <span id="toggle-text">계정이 없나요?</span>
+      <a href="#" id="toggle-mode">회원가입</a>
+    </div>
+  </div>
+</div>
+
+<script src="/js/api.js"></script>
+<script>
+let mode = "login";  // login | register
+let inviteRequired = false;
+
+async function loadConfig() {
+  try {
+    const cfg = await api("/v1/auth/config");
+    if (!cfg.enabled) { location.href = "/"; return; }  // 인증 꺼짐 → 바로 홈
+    inviteRequired = cfg.invite_required;
+    if (cfg.needs_first_user) {
+      setMode("register");
+      document.getElementById("auth-sub").textContent = "첫 사용자입니다 — 관리자 계정을 만드세요.";
+    }
+  } catch (e) {}
+}
+
+function setMode(m) {
+  mode = m;
+  const isReg = m === "register";
+  document.getElementById("auth-title").textContent = isReg ? "회원가입" : "로그인";
+  document.getElementById("au-submit").textContent = isReg ? "가입하고 시작" : "로그인";
+  document.getElementById("toggle-text").textContent = isReg ? "이미 계정이 있나요?" : "계정이 없나요?";
+  document.getElementById("toggle-mode").textContent = isReg ? "로그인" : "회원가입";
+  document.getElementById("invite-row").style.display = (isReg && inviteRequired) ? "block" : "none";
+  document.getElementById("au-pass").autocomplete = isReg ? "new-password" : "current-password";
+  document.getElementById("auth-err").textContent = "";
+}
+
+function nextUrl() {
+  const p = new URLSearchParams(location.search).get("next");
+  return p && p.startsWith("/") ? p : "/";
+}
+
+async function submit() {
+  const username = document.getElementById("au-user").value.trim();
+  const password = document.getElementById("au-pass").value;
+  const errEl = document.getElementById("auth-err");
+  errEl.textContent = "";
+  if (!username || !password) { errEl.textContent = "아이디와 비밀번호를 입력하세요."; return; }
+  const path = mode === "register" ? "/v1/auth/register" : "/v1/auth/login";
+  const body = { username, password };
+  if (mode === "register") body.invite_code = document.getElementById("au-invite").value.trim();
+  try {
+    await api(path, { method: "POST", body });
+    location.href = nextUrl();
+  } catch (e) {
+    errEl.textContent = e.message;
+  }
+}
+
+document.getElementById("au-submit").addEventListener("click", () => busy(document.getElementById("au-submit"), submit).catch(()=>{}));
+document.getElementById("toggle-mode").addEventListener("click", (e) => { e.preventDefault(); setMode(mode === "login" ? "register" : "login"); });
+document.getElementById("au-pass").addEventListener("keydown", (e) => { if (e.key === "Enter") document.getElementById("au-submit").click(); });
+loadConfig();
+</script>
+</body>
+</html>

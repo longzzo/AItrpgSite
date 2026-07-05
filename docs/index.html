@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>잿불 공방 — AI TRPG 플랫폼</title>
+<meta name="description" content="AI와 세계관을 만들고 친구들과 웹에서 함께 하는 D&D 5e 스타일 판타지 TRPG.">
+<style>
+  :root{
+    --bg:#16130f; --bg2:#1f1a14; --panel:#262019; --line:#4a3d2e;
+    --ink:#e8ddc8; --dim:#a99a80; --gold:#d4a24e; --gold2:#f0c069; --ember:#e07b39; --ok:#7fb069;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 600px at 70% -10%,rgba(224,123,57,.10),transparent 60%),var(--bg);
+    color:var(--ink);font-family:"Pretendard","Malgun Gothic",system-ui,sans-serif;line-height:1.6}
+  a{color:var(--gold)}
+  h1,h2,h3,.brand{font-family:Georgia,"Noto Serif KR",serif}
+  .wrap{max-width:1000px;margin:0 auto;padding:0 20px}
+  header{border-bottom:1px solid var(--line);background:rgba(22,19,15,.85);position:sticky;top:0;backdrop-filter:blur(6px);z-index:10}
+  .nav{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;max-width:1000px;margin:0 auto}
+  .brand{font-size:1.15rem;color:var(--gold2)} .brand .e{color:var(--ember)}
+  .nav a{margin-left:16px;color:var(--dim);text-decoration:none;font-size:.9rem}
+  .nav a:hover{color:var(--gold2)}
+
+  .hero{text-align:center;padding:64px 20px 40px}
+  .hero h1{font-size:2.6rem;margin:.2em 0;color:var(--gold2)}
+  .hero .tag{color:var(--dim);font-size:1.15rem;max-width:620px;margin:0 auto 12px}
+  .badges{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:18px}
+  .badge{font-size:.78rem;color:var(--dim);border:1px solid var(--line);border-radius:20px;padding:5px 12px;background:var(--panel)}
+
+  .cta-box{background:var(--panel);border:1px solid var(--gold);border-radius:14px;padding:22px;margin:34px auto;max-width:560px}
+  .cta-box h3{margin:0 0 6px;color:var(--gold2)}
+  .cta-box p{color:var(--dim);font-size:.9rem;margin:0 0 14px}
+  .cta-row{display:flex;gap:8px}
+  .cta-row input{flex:1;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:11px 12px;font:inherit}
+  .btn{background:linear-gradient(180deg,#6b4d1e,#56400f);border:1px solid var(--gold);color:#ffe9bd;
+    border-radius:8px;padding:11px 18px;font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block;white-space:nowrap}
+  .btn:hover{filter:brightness(1.15)}
+  .btn.ghost{background:transparent;color:var(--gold)}
+  .hint{font-size:.8rem;color:var(--dim);margin-top:10px}
+
+  section{padding:34px 0;border-top:1px solid var(--line)}
+  section h2{color:var(--gold);font-size:1.5rem}
+  .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px;margin-top:16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px}
+  .card h3{margin:0 0 6px;color:var(--gold2);font-size:1.05rem}
+  .card p{margin:0;color:var(--dim);font-size:.92rem}
+  .card .ic{font-size:1.4rem}
+
+  ol.steps{counter-reset:s;list-style:none;padding:0}
+  ol.steps li{position:relative;padding:10px 0 10px 42px;color:var(--ink)}
+  ol.steps li::before{counter-increment:s;content:counter(s);position:absolute;left:0;top:8px;width:28px;height:28px;
+    background:var(--panel);border:1px solid var(--gold);color:var(--gold2);border-radius:50%;text-align:center;line-height:27px;font-weight:700}
+  code,pre{font-family:Consolas,"D2Coding",monospace}
+  pre{background:#0f0d0a;border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto;color:#d9cba8;font-size:.86rem}
+  .note{background:rgba(224,123,57,.08);border-left:3px solid var(--ember);padding:12px 16px;border-radius:0 8px 8px 0;color:var(--dim);font-size:.9rem;margin:16px 0}
+
+  footer{border-top:1px solid var(--line);color:var(--dim);text-align:center;padding:28px 20px;font-size:.85rem}
+  @media(max-width:720px){.grid{grid-template-columns:1fr}.hero h1{font-size:2rem}.cta-row{flex-direction:column}}
+</style>
+</head>
+<body>
+<header>
+  <div class="nav">
+    <span class="brand"><span class="e">◆</span> 잿불 공방 <small style="color:var(--dim);font-size:.7em">Emberforge</small></span>
+    <nav>
+      <a href="#features">기능</a>
+      <a href="#run">직접 호스팅</a>
+      <a href="https://github.com/longzzo/AItrpgSite" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="hero">
+    <h1><span style="color:var(--ember)">◆</span> 잿불 공방</h1>
+    <p class="tag">AI와 세계관·룰북을 함께 만들고, 그 세계로 친구들과 웹에서 함께 하는<br>D&D 5e 스타일 판타지 액션 TRPG.</p>
+    <div class="badges">
+      <span class="badge">🎲 룰 기반 코어 엔진</span>
+      <span class="badge">📚 AI 저작 + RAG</span>
+      <span class="badge">🌐 웹 실시간 멀티플레이</span>
+      <span class="badge">🎨 SDXL 삽화</span>
+    </div>
+
+    <!-- 라이브 서버 접속 -->
+    <div class="cta-box">
+      <h3>🕹️ 지금 플레이 (라이브 서버 접속)</h3>
+      <p>호스트가 서버를 켜고 공유한 주소를 입력하세요. 같은 와이파이면 <code>http://192.168.x.x:8000</code>, 인터넷이면 터널 <code>https://…</code> 주소.</p>
+      <div class="cta-row">
+        <input id="server-url" type="text" placeholder="예: https://xxxx.trycloudflare.com  또는  192.168.0.10:8000">
+        <button class="btn" id="go">접속 →</button>
+      </div>
+      <div class="hint" id="hint">주소는 이 브라우저에 기억됩니다. 호스트가 없다면 아래 "직접 호스팅"으로 직접 서버를 켜세요.</div>
+    </div>
+  </div>
+
+  <div class="note">
+    ⚠️ 이 페이지(GitHub Pages)는 <b>소개용 정적 페이지</b>입니다. 게임 서버(Python·WebSocket)는 여기서 못 돌아갑니다.
+    실제 플레이는 누군가의 PC에서 서버를 켜야 합니다 — 방법은 아래에.
+  </div>
+
+  <section id="features">
+    <h2>무엇을 할 수 있나</h2>
+    <div class="grid">
+      <div class="card"><div class="ic">📚</div><h3>세계를 AI와 함께 만든다</h3><p>대화로 세계관(톤·지리·세력·역사·마법·NPC)과 룰북을 공동 제작하고 저장. 세계관↔룰 모순은 AI가 지적한다.</p></div>
+      <div class="card"><div class="ic">🧠</div><h3>기억하는 DM</h3><p>저장한 설정을 RAG로 검색해 매 턴 DM 서사에 주입. "내가 만든 세계"의 인물·장소가 실제로 이야기에 등장한다.</p></div>
+      <div class="card"><div class="ic">⚔️</div><h3>친구들과 실시간으로</h3><p>방을 만들어 6자리 코드로 초대. 이니셔티브 턴 순서, 한 명이 행동하면 전원에게 브로드캐스트, 재접속 복구.</p></div>
+      <div class="card"><div class="ic">🎨</div><h3>장면이 그림으로</h3><p>전투·씬 전환 때 DM 묘사를 로컬 SDXL(ComfyUI)로 삽화 생성. 무거운 서사는 클라우드, 그림은 로컬에서 병렬로.</p></div>
+      <div class="card"><div class="ic">🎲</div><h3>속임수 없는 규칙</h3><p>주사위·데미지·판정은 전부 서버가 계산. LLM은 결과를 서술만 한다. 능력치 상한·아이템 티어·CR 밸런스를 룰셋으로 강제.</p></div>
+      <div class="card"><div class="ic">🔐</div><h3>친구 서버 로그인</h3><p>개인 계정(비밀번호 해시) + 초대 코드 가입. 터널 주소가 새어도 아무나 못 들어온다.</p></div>
+    </div>
+  </section>
+
+  <section id="run">
+    <h2>직접 호스팅하기</h2>
+    <p style="color:var(--dim)">내 PC가 호스트가 되고 친구는 브라우저로 접속하는 "리슨 서버" 방식. GPU 무거운 삽화는 내 PC, DM 서사는 클라우드라 부담이 적다.</p>
+    <ol class="steps">
+      <li><b>준비</b> — Python 3.12, <a href="https://ollama.com" target="_blank" rel="noopener">Ollama</a>, (선택) ComfyUI. NVIDIA NIM 키 발급(<a href="https://build.nvidia.com" target="_blank" rel="noopener">build.nvidia.com</a>, 무료).</li>
+      <li><b>설치</b>
+        <pre>git clone https://github.com/longzzo/AItrpgSite
+cd AItrpgSite
+pip install -r requirements.txt
+ollama pull qwen2.5:7b-instruct
+ollama pull nomic-embed-text
+echo NVIDIA_API_KEY=nvapi-발급키 &gt; .env</pre></li>
+      <li><b>실행 (공유)</b>
+        <pre>python serve.py</pre>
+        콘솔에 공유 주소와 가입 초대 코드가 표시된다. 같은 와이파이면 그 IP를, 인터넷이면 아래 터널 주소를 친구에게.</li>
+      <li><b>인터넷 공유 (터널)</b>
+        <pre>cloudflared tunnel --url http://localhost:8000</pre>
+        나오는 <code>https://….trycloudflare.com</code> 주소를 이 페이지 상단에 넣으면 바로 플레이.</li>
+    </ol>
+    <p style="color:var(--dim);font-size:.9rem">자세한 배포·방화벽·이미지 설정: 저장소의 <code>docs/DEPLOY.md</code>, <code>docs/COMFYUI_SETUP.md</code>.</p>
+  </section>
+
+  <section>
+    <h2>기술 스택</h2>
+    <p style="color:var(--dim)">FastAPI · WebSocket · SQLite · Pydantic · 바닐라 JS 프론트(빌드 없음) · 듀얼 LLM 라우팅(NVIDIA NIM + 로컬 Ollama) · nomic 임베딩 하이브리드 RAG · ComfyUI SDXL. 순수 stdlib 로그인(PBKDF2). 테스트 94개.</p>
+    <p><a class="btn ghost" href="https://github.com/longzzo/AItrpgSite" target="_blank" rel="noopener">GitHub에서 소스 보기 →</a></p>
+  </section>
+</div>
+
+<footer>
+  잿불 공방 (Emberforge) · AI TRPG 플랫폼 · <a href="https://github.com/longzzo/AItrpgSite" target="_blank" rel="noopener">github.com/longzzo/AItrpgSite</a>
+</footer>
+
+<script>
+  const input = document.getElementById('server-url');
+  const saved = localStorage.getItem('trpg_server_url');
+  if (saved) input.value = saved;
+
+  function normalize(raw){
+    let u = (raw||'').trim();
+    if(!u) return null;
+    if(!/^https?:\/\//i.test(u)) u = 'http://' + u;   // 스킴 없으면 http 가정
+    try{ new URL(u); }catch(e){ return null; }
+    return u.replace(/\/+$/,'');
+  }
+  function go(){
+    const u = normalize(input.value);
+    const hint = document.getElementById('hint');
+    if(!u){ hint.textContent = '주소 형식이 올바르지 않습니다.'; hint.style.color='var(--ember)'; return; }
+    localStorage.setItem('trpg_server_url', u);
+    // 서버의 홈으로 이동 (거기서 로그인/플레이로 연결)
+    window.location.href = u + '/';
+  }
+  document.getElementById('go').addEventListener('click', go);
+  input.addEventListener('keydown', e => { if(e.key==='Enter') go(); });
+</script>
+</body>
+</html>

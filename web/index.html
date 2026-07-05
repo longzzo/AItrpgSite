@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>잿불 공방 — AI TRPG</title>
+<link rel="stylesheet" href="/css/style.css">
+<script src="/js/auth.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="ember">◆</span> 잿불 공방 <small>Emberforge</small></div>
+  <nav>
+    <a href="/" class="active">홈</a>
+    <a href="/authoring.html">저작</a>
+    <a href="/play.html">플레이</a>
+  </nav>
+</header>
+
+<main class="hub">
+  <section class="hero">
+    <h1>세계를 벼리고, 이야기를 굴려라</h1>
+    <p>AI와 함께 세계관과 룰북을 만들고, 그 세계에서 모험을 시작하는 TRPG 공방.</p>
+  </section>
+
+  <section class="cards">
+    <a class="card" href="/authoring.html">
+      <h2>저작 공방</h2>
+      <p>AI와 대화하며 세계관·룰북을 공동 제작합니다. 섹션별 편집, 정합성 검사, 저장까지.</p>
+      <span class="cta">들어가기 →</span>
+    </a>
+    <a class="card" href="/play.html">
+      <h2>모험 (플레이)</h2>
+      <p>방을 만들어 접속 코드로 친구를 초대하고, 만든 세계에서 함께 모험하세요. 실시간 멀티플레이.</p>
+      <span class="cta">들어가기 →</span>
+    </a>
+  </section>
+
+  <footer class="statusline" id="status-line">서버 상태 확인 중…</footer>
+</main>
+
+<script>
+fetch('/v1/status').then(r => r.json()).then(s => {
+  const roles = s.llm.roles;
+  document.getElementById('status-line').textContent =
+    `LLM — 서사: ${roles.narrative.backend}/${roles.narrative.model} · ` +
+    `저작: ${roles.authoring ? roles.authoring.backend + '/' + roles.authoring.model : '-'} · ` +
+    `임베딩: ${roles.embedding ? roles.embedding.backend + '/' + roles.embedding.model : '-'}`;
+}).catch(() => {
+  document.getElementById('status-line').textContent = '서버에 연결할 수 없습니다.';
+});
+</script>
+</body>
+</html>

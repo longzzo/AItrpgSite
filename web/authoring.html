@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>저작 공방 — 잿불 공방</title>
+<link rel="stylesheet" href="/css/style.css">
+<script src="/js/auth.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="ember">◆</span> 잿불 공방 <small>Emberforge</small></div>
+  <nav>
+    <a href="/">홈</a>
+    <a href="/authoring.html" class="active">저작</a>
+    <a class="disabled" title="3단계에서 열립니다">플레이</a>
+  </nav>
+</header>
+
+<div class="workshop">
+  <div class="toolbar">
+    <select id="new-kind">
+      <option value="world">세계관</option>
+      <option value="rules">룰북</option>
+    </select>
+    <input type="text" id="new-brief" placeholder="컨셉 한 줄 (예: 저마법 잿빛 세계)">
+    <button class="btn primary" id="btn-new" data-busy-label="제안 생성 중">새 저작 시작</button>
+    <select id="session-list" title="기존 세션 이어서 작업"><option value="">— 세션 불러오기 —</option></select>
+    <span class="spacer"></span>
+    <button class="btn" id="btn-import" title="기존 .md 문서를 세계관 자료로 들여오기">문서 가져오기</button>
+    <input type="file" id="import-file" accept=".md,.txt" hidden>
+    <button class="btn" id="btn-check" data-busy-label="검사 중">정합성 검사</button>
+    <button class="btn primary" id="btn-save" data-busy-label="저장 중">저장 (확정)</button>
+  </div>
+
+  <div class="split">
+    <!-- 채팅 패널 -->
+    <section class="pane">
+      <div class="pane-head">AI 공동 저작 대화 <span id="session-label"></span></div>
+      <div class="chat-log" id="chat-log">
+        <div class="empty-hint">
+          위에서 <b>새 저작 시작</b>을 누르면 AI가 첫 초안을 제안합니다.<br>
+          이후 대화로 다듬고, 오른쪽에서 직접 고친 뒤, <b>저장</b>으로 확정하세요.
+        </div>
+      </div>
+      <div class="chat-input">
+        <textarea id="chat-text" placeholder="수정 요청을 입력… (예: 세력 간 갈등을 더 첨예하게)"></textarea>
+        <button class="btn primary" id="btn-send" data-busy-label="생각 중">보내기</button>
+      </div>
+    </section>
+
+    <!-- 문서 패널 -->
+    <section class="pane">
+      <div class="pane-head">
+        문서 초안
+        <span class="spacer" style="flex:1"></span>
+        <button class="btn" id="btn-apply" title="편집 내용을 세션 초안에 반영">편집 반영</button>
+        <button class="btn" id="btn-preview">프리뷰</button>
+      </div>
+      <div class="tabs" id="tabs"></div>
+      <div class="doc-body">
+        <textarea id="editor" placeholder="초안이 여기 표시됩니다" spellcheck="false"></textarea>
+        <div class="preview" id="preview" style="display:none"></div>
+      </div>
+      <div class="warnings" id="warnings"></div>
+    </section>
+  </div>
+</div>
+
+<div id="toast"></div>
+<script src="/js/api.js"></script>
+<script src="/js/markdown.js"></script>
+<script src="/js/authoring.js"></script>
+</body>
+</html>
