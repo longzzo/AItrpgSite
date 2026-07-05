@@ -27,11 +27,11 @@ def get_store() -> Optional[RagStore]:
 async def retrieve_context(query: str, campaign_id: int, top_k: int | None = None) -> str:
     """관련 세계관/룰 문서 발췌를 반환. 색인이 없으면 ''.
 
-    campaign_id는 3단계(캠페인별 문서 스코프)를 위한 자리 — 현재 색인은 전역이다.
+    전역 lore(data/lore/*.md) + 해당 캠페인 전용 lore(data/lore/c<id>/*.md)를 함께 검색한다.
     """
     if _store is None:
         return ""
-    return await _store.retrieve_context(query, top_k)
+    return await _store.retrieve_context(query, top_k, campaign_id=campaign_id)
 
 
 async def index_document(doc_id: int) -> None:

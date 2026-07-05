@@ -133,6 +133,26 @@ async def test_turn_loop_injects_rag_context(repos, rules, mock_router, store):
         rag_hook.set_store(None)
 
 
+async def test_campaign_scoped_lore(db, mock_router, tmp_path):
+    """전역 lore는 모두에게, c<id> 폴더 lore는 그 캠페인에서만 검색된다."""
+    lore = tmp_path / "lore"
+    (lore / "c7").mkdir(parents=True)
+    (lore / "global.md").write_text("# 공용\n## 대륙\n에테르 대륙은 모두가 아는 땅이다.", encoding="utf-8")
+    (lore / "c7" / "secret.md").write_text("# 비밀\n## 숨은 금고\n7번 캠페인에만 있는 비밀 금고.", encoding="utf-8")
+    cfg = RagConfig(sources=[str(lore)], min_score=0.02, top_k=5)
+    s = RagStore(db, mock_router, cfg)
+    await s.sync()
+    # 전역 검색(campaign None): 전역만
+    hits = await s.search("비밀 금고", campaign_id=None)
+    assert all("c7" not in h.source for h in hits)
+    # 캠페인 7: 전역 + c7
+    hits7 = await s.search("비밀 금고", campaign_id=7)
+    assert any("c7" in h.source for h in hits7)
+    # 다른 캠페인 3: c7 문서 안 보임
+    hits3 = await s.search("비밀 금고", campaign_id=3)
+    assert all("c7" not in h.source for h in hits3)
+
+
 async def test_no_store_returns_empty():
     rag_hook.set_store(None)
     assert await rag_hook.retrieve_context("질의", 1) == ""

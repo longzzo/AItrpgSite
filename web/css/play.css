@@ -151,6 +151,34 @@
 .image-loading .spin { margin-bottom: 8px; }
 .image-prompt { font-size: .72rem; color: var(--ink-dim); padding: 6px 8px; border-top: 1px solid var(--line); }
 
+/* 캐릭터 삭제 버튼 */
+.char-card { position: relative; }
+.char-del { position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+  background: transparent; border: none; color: var(--ink-dim); font-size: 1.1rem; cursor: pointer; line-height: 1; padding: 4px 6px; border-radius: 6px; }
+.char-del:hover { color: var(--danger); background: rgba(217,83,79,.12); }
+.char-card .cc-meta { margin-right: 20px; }
+
+/* 되묻기(clarify) 항목 */
+.entry.clarify { border-color: var(--gold); }
+.entry.clarify .narr { color: var(--gold2); }
+
+/* OOC 채팅 박스 */
+.chat-box { display: flex; flex-direction: column; min-height: 140px; }
+.chat-log-ooc { flex: 1; overflow-y: auto; max-height: 200px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); padding: 8px; margin-bottom: 6px; font-size: .84rem; }
+.ooc-msg { margin: 3px 0; color: var(--ink); }
+.ooc-msg .ooc-who { color: var(--gold); font-weight: 600; margin-right: 4px; }
+.ooc-msg.mine .ooc-who { color: var(--gold2); }
+.ooc-input { display: flex; gap: 6px; }
+.ooc-input input { flex: 1; }
+
+/* 주사위 등장 애니메이션 */
+.die { animation: dieIn .35s cubic-bezier(.34,1.56,.64,1); }
+@keyframes dieIn { from { transform: rotate(-25deg) scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
+.die.crit { animation: dieIn .35s cubic-bezier(.34,1.56,.64,1), critPulse 1.2s ease-in-out infinite .35s; }
+@keyframes critPulse { 0%,100% { box-shadow: 0 0 8px rgba(240,192,105,.4); } 50% { box-shadow: 0 0 16px rgba(240,192,105,.8); } }
+.die.fail { animation: dieIn .35s cubic-bezier(.34,1.56,.64,1), failShake .4s ease-in-out .1s; }
+@keyframes failShake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+
 /* 반응형 */
 @media (max-width: 1000px) {
   .lobby-grid { grid-template-columns: 1fr; }

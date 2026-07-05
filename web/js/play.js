@@ -16,6 +16,9 @@ const S = {
   sessionId: null,
   party: [],
   combat: {},
+  entities: [],
+  streamEntry: null,
+  streamText: "",
   reconnectTimer: null,
 };
 
@@ -41,7 +44,7 @@ async function loadCharacters() {
   const chars = await api(`/v1/campaigns/${S.selectedCampaign}/characters`);
   if (!chars.length) { box.innerHTML = '<div class="muted">캐릭터가 없습니다. 아래에서 만드세요.</div>'; }
   else {
-    box.innerHTML = chars.map((c) => charCardHTML(c)).join("");
+    box.innerHTML = chars.map((c) => charCardHTML(c) ).join("");
     box.querySelectorAll(".char-card").forEach((el) => {
       el.onclick = () => {
         box.querySelectorAll(".char-card").forEach((e) => e.classList.remove("selected"));
@@ -49,16 +52,25 @@ async function loadCharacters() {
         S.selectedChar = Number(el.dataset.id);
         $("btn-create-room").disabled = false;
       };
+      const del = el.querySelector(".char-del");
+      if (del) del.onclick = async (e) => {
+        e.stopPropagation();
+        if (!confirm(`'${del.dataset.name}' 캐릭터를 삭제할까요?`)) return;
+        try { await api(`/v1/characters/${el.dataset.id}`, { method: "DELETE" }); toast("삭제됨"); loadCharacters(); }
+        catch (err) { toast(err.message, true); }
+      };
     });
   }
   S.selectedChar = null;
   $("btn-create-room").disabled = true;
 }
 
-function charCardHTML(c, dataset = "id") {
-  return `<div class="char-card" data-${dataset}="${c.id}">
+function charCardHTML(c) {
+  const race = c.race && c.race !== "human" ? escapeHtml(c.race) + " " : "";
+  return `<div class="char-card" data-id="${c.id}">
     <span class="cc-name">${escapeHtml(c.name)}</span>
-    <span class="cc-meta">Lv${c.level} · ${escapeHtml(c.class_name)} · HP ${c.hp}/${c.max_hp} · AC ${c.ac}</span>
+    <span class="cc-meta">Lv${c.level} · ${race}${escapeHtml(c.class_name)} · HP ${c.hp}/${c.max_hp} · AC ${c.ac}</span>
+    <button class="char-del" data-name="${escapeHtml(c.name)}" title="삭제">×</button>
   </div>`;
 }
 
@@ -156,7 +168,7 @@ async function createCharacter() {
   if (!valid) return toast("표준 배열의 여섯 값을 각각 하나씩 배정하세요", true);
   await api("/v1/characters", {
     method: "POST",
-    body: { campaign_id: S.selectedCampaign, name, class_name: $("cc-class").value, abilities, armor_bonus: 2 },
+    body: { campaign_id: S.selectedCampaign, name, class_name: $("cc-class").value, race: $("cc-race").value, abilities, armor_bonus: 2 },
   });
   $("char-modal").hidden = true;
   toast(`${name} 생성 완료`);
@@ -218,12 +230,63 @@ function handleMessage(msg) {
     case "party_update": S.party = msg.party; renderParty(); break;
     case "turn_started": onTurnStarted(msg); break;
     case "turn_progress": setTurnHint(progressLabel(msg.stage)); break;
+    case "narration_token": onNarrationToken(msg); break;
     case "turn_result": onTurnResult(msg); break;
     case "combat_state": S.combat = msg.combat; renderParty(); renderCombatBadge(); break;
     case "image_status": onImageStatus(msg.image); break;
-    case "error": toast(msg.message, true); setTurnHint(""); setActBusy(false); break;
+    case "chat": onChat(msg); break;
+    case "encounter": onEncounter(msg); break;
+    case "rolled_back": onRolledBack(msg); break;
+    case "error": toast(msg.message, true); setTurnHint(""); setActBusy(false); S.streamEntry = null; break;
     case "pong": break;
   }
+}
+
+// 스트리밍: 첫 토큰이 오면 DM 항목을 만들고, 이후 토큰을 이어붙인다
+function onNarrationToken(msg) {
+  if (!S.streamEntry) {
+    const log = $("narration-log");
+    const div = document.createElement("div");
+    div.className = "entry dm streaming";
+    div.innerHTML = `<div class="who">게임 마스터</div><div class="narr"></div>`;
+    log.appendChild(div);
+    S.streamEntry = div.querySelector(".narr");
+    S.streamText = "";
+  }
+  S.streamText += msg.text;
+  S.streamEntry.textContent = S.streamText;
+  scrollLog();
+}
+
+function onChat(msg) {
+  const log = $("ooc-log");
+  const mine = msg.character_id === S.me?.character_id;
+  const div = document.createElement("div");
+  div.className = "ooc-msg" + (mine ? " mine" : "");
+  div.innerHTML = `<span class="ooc-who">${escapeHtml(msg.player_name)}</span> ${escapeHtml(msg.text)}`;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}
+
+function onEncounter(msg) {
+  S.entities = msg.entities || [];
+  $("g-scene").textContent = msg.scene || $("g-scene").textContent;
+  const names = (msg.new || []).map((e) => e.name).join(", ");
+  addSystemEntry(`⚔ 새로운 적 등장: ${names}`);
+  renderParty();
+  scrollLog();
+}
+
+function onRolledBack(msg) {
+  S.party = msg.party || S.party;
+  S.combat = msg.combat || {};
+  S.entities = msg.entities || S.entities;
+  addSystemEntry(`↶ ${msg.by}님이 턴 ${msg.turn_no}을(를) 되돌렸습니다.`);
+  // 마지막 DM 항목 제거 (되돌린 턴의 서사)
+  const entries = $("narration-log").querySelectorAll(".entry.dm");
+  if (entries.length) entries[entries.length - 1].remove();
+  renderParty(); renderCombatBadge(); renderMySheet();
+  scrollLog();
 }
 
 function onJoined(msg) {
@@ -231,6 +294,7 @@ function onJoined(msg) {
   S.sessionId = msg.session_id;
   S.party = msg.party;
   S.combat = msg.combat || {};
+  S.entities = msg.entities || [];
   saveToken(S.roomCode, S.me.client_token);
   setConn("ok", "연결됨");
   $("g-scene").textContent = msg.scene || "";
@@ -250,6 +314,7 @@ function onJoined(msg) {
 }
 
 function onTurnStarted(msg) {
+  S.streamEntry = null;  // 새 턴 시작 → 이전 스트림 항목 확정 완료
   const mine = msg.character_id === S.me.character_id;
   setTurnHint(mine ? "당신의 행동을 처리 중…" : `${msg.player_name}의 행동: ${msg.input}`);
   if (!mine) setActBusy(true, true);
@@ -258,7 +323,34 @@ function onTurnStarted(msg) {
 function onTurnResult(msg) {
   S.party = msg.party || S.party;
   S.combat = msg.combat || S.combat;
-  addNarrationEntry(msg, true);
+  if (msg.entities) S.entities = msg.entities;
+
+  if (msg.clarify) {
+    // 되묻기: 상태 변화 없음. DM 질문만 표시하고 스트림 항목은 버린다
+    if (S.streamEntry) { S.streamEntry.closest(".entry").remove(); S.streamEntry = null; }
+    addDMQuestion(msg.question || msg.narration);
+    setTurnHint("행동을 더 구체적으로 입력하세요", true);
+    setActBusy(false);
+    scrollLog();
+    return;
+  }
+
+  if (S.streamEntry) {
+    // 스트리밍으로 이미 서사가 그려짐 → 최종 텍스트로 확정하고 행동 로그만 앞에 붙임
+    const entry = S.streamEntry.closest(".entry");
+    entry.classList.remove("streaming");
+    if (msg.player_input) {
+      const act = document.createElement("div");
+      act.className = "act";
+      act.textContent = "▶ " + msg.player_input;
+      entry.querySelector(".who").after(act);
+    }
+    S.streamEntry.textContent = msg.narration || S.streamText;
+    if (msg.blocked || (msg.mechanics && msg.mechanics.type === "blocked")) entry.classList.add("blocked");
+    S.streamEntry = null;
+  } else {
+    addNarrationEntry(msg, true);
+  }
   renderDice(msg.mechanics);
   renderParty();
   renderCombatBadge();
@@ -266,6 +358,14 @@ function onTurnResult(msg) {
   setTurnHint("");
   setActBusy(false);
   scrollLog();
+}
+
+function addDMQuestion(text) {
+  const log = $("narration-log");
+  const div = document.createElement("div");
+  div.className = "entry dm clarify";
+  div.innerHTML = `<div class="who">게임 마스터</div><div class="narr">❓ ${escapeHtml(text)}</div>`;
+  log.appendChild(div);
 }
 
 // ================= 렌더링 =================
@@ -310,6 +410,33 @@ function renderParty() {
       </div>
     </div>`;
   }).join("");
+  renderEnemies();
+}
+
+function renderEnemies() {
+  let box = document.getElementById("enemy-list");
+  if (!box) {
+    const wrap = document.querySelector(".party-box");
+    if (!wrap) return;
+    const h = document.createElement("h3");
+    h.style.marginTop = "12px";
+    h.innerHTML = '적';
+    box = document.createElement("div");
+    box.id = "enemy-list";
+    wrap.appendChild(h); wrap.appendChild(box);
+  }
+  const living = (S.entities || []).filter((e) => e.hostile);
+  box.innerHTML = living.length ? living.map((e) => {
+    const pct = Math.max(0, Math.round((e.hp / (e.max_hp || e.hp || 1)) * 100));
+    return `<div class="pmember enemy ${e.alive ? "" : "dead"}">
+      <span class="dot" style="background:${e.alive ? "var(--danger)" : "var(--ink-dim)"}"></span>
+      <div class="pinfo">
+        <div class="pname">${escapeHtml(e.name)}${e.alive ? "" : " ☠"}</div>
+        <div class="pmeta">HP ${e.hp}/${e.max_hp || e.hp} · AC ${e.ac}</div>
+        <div class="mini-hp"><span style="width:${pct}%;background:#b0432f"></span></div>
+      </div>
+    </div>`;
+  }).join("") : '<div class="muted" style="font-size:.82rem">적 없음</div>';
 }
 
 function renderCombatBadge() {
@@ -444,6 +571,34 @@ $("cc-create").addEventListener("click", () => busy($("cc-create"), createCharac
 $("btn-act").addEventListener("click", sendAction);
 $("action-input").addEventListener("keydown", (e) => { if (e.key === "Enter") sendAction(); });
 $("btn-leave").addEventListener("click", leaveGame);
+
+// OOC 채팅
+function sendOOC() {
+  const el = $("ooc-text");
+  const text = el.value.trim();
+  if (!text || !S.ws || S.ws.readyState !== WebSocket.OPEN) return;
+  S.ws.send(JSON.stringify({ type: "chat", text }));
+  el.value = "";
+}
+$("btn-ooc").addEventListener("click", sendOOC);
+$("ooc-text").addEventListener("keydown", (e) => { if (e.key === "Enter") sendOOC(); });
+
+// GM 도구: 인카운터 생성
+$("btn-encounter").addEventListener("click", async () => {
+  const cr = prompt("적의 CR (예: 0.25, 1, 3)", "0.25");
+  if (cr === null) return;
+  const count = prompt("몇 마리?", "2");
+  if (count === null) return;
+  try {
+    await api(`/v1/rooms/${S.roomCode}/encounter`, { method: "POST", body: { cr: Number(cr) || 0.25, count: Number(count) || 1 } });
+  } catch (e) { toast(e.message, true); }
+});
+
+// 되돌리기
+$("btn-rollback").addEventListener("click", () => {
+  if (!S.ws || S.ws.readyState !== WebSocket.OPEN) return;
+  if (confirm("마지막 턴을 되돌릴까요?")) S.ws.send(JSON.stringify({ type: "rollback" }));
+});
 $("btn-copy-code").addEventListener("click", () => {
   navigator.clipboard.writeText(S.roomCode).then(() => toast("접속 코드를 복사했습니다"));
 });

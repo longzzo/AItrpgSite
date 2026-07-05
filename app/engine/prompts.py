@@ -20,7 +20,10 @@ def intent_messages(player_input: str, character: dict, scene: dict, weapons: li
         "스키마: {\"action_type\": \"attack|skill_check|dialogue|move|item_use|rest|other\", "
         "\"target\": string|null, \"ability\": \"STR|DEX|CON|INT|WIS|CHA\"|null, "
         "\"weapon\": string|null, \"needs_roll\": bool, "
-        "\"difficulty\": \"trivial|easy|medium|hard|very_hard|nearly_impossible\"}\n"
+        "\"difficulty\": \"trivial|easy|medium|hard|very_hard|nearly_impossible\", "
+        "\"clear\": bool, \"question\": string|null}\n"
+        "입력이 너무 모호해 무슨 행동인지 특정할 수 없으면 clear=false 로 하고, "
+        "question 에 무엇을 하려는지 되묻는 짧은 질문을 담아라 (명확하면 clear=true, question=null).\n"
         f"weapon은 소지 무기 중에서만: {weapons}. target은 장면 엔티티 이름과 정확히 일치시켜라.\n"
         "분류 기준: 무기·주먹으로 적을 베다/치다/찌르다/쏘다/내리치다/달려들다 → 반드시 attack. "
         "살피다/조사하다/숨다/오르다 → skill_check. 말을 걸다 → dialogue. 쉬다 → rest. "
@@ -60,6 +63,21 @@ def coherence_messages(
     return [ChatMessage("system", system), ChatMessage("user", "\n".join(parts))]
 
 
+def summary_messages(prev_summary: str, turns: list[dict], language: str = "ko") -> list[ChatMessage]:
+    """이전 요약 + 새 턴들 → 갱신된 짧은 세션 요약 (긴 게임의 기억 압축)."""
+    lang = "한국어로" if language == "ko" else f"in {language}"
+    system = (
+        "TASK: summary\n"
+        f"너는 TRPG 서기다. 이전 요약과 새 진행을 합쳐 하나의 간결한 요약으로 갱신한다({lang}).\n"
+        "6~10문장 이내. 중요한 사건·획득·부상·인물·미해결 실마리만 남겨라. JSON·머리말 없이 요약 본문만 출력."
+    )
+    body = f"[이전 요약]\n{prev_summary or '(없음)'}\n\n[새 진행]\n" + "\n".join(
+        f"- {t['player_input']} → {(t.get('mechanics') or {}).get('summary','') or t.get('narration','')[:100]}"
+        for t in turns
+    )
+    return [ChatMessage("system", system), ChatMessage("user", body)]
+
+
 def narration_messages(
     player_input: str,
     mechanics: dict[str, Any],
@@ -68,6 +86,7 @@ def narration_messages(
     recent_turns: list[dict],
     language: str = "ko",
     rag_context: str = "",
+    summary: str = "",
 ) -> list[ChatMessage]:
     lang_line = "한국어로 서술하라." if language == "ko" else f"Narrate in language: {language}."
     system = (
@@ -89,6 +108,8 @@ def narration_messages(
         f"[캐릭터] {json.dumps(_char_brief(character), ensure_ascii=False)}",
         f"[장면] {json.dumps(_scene_brief(scene), ensure_ascii=False)}",
     ]
+    if summary:
+        parts.append(f"[지난 이야기 요약]\n{summary}")
     if rag_context:
         parts.append(f"[세계관 참고자료]\n{rag_context}")
     if history:

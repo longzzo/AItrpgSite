@@ -86,6 +86,8 @@
     <span class="conn-status" id="g-conn">연결 중…</span>
     <span class="spacer"></span>
     <span id="g-scene" class="scene-label"></span>
+    <button class="btn tiny" id="btn-encounter" title="적을 생성해 방에 추가 (GM 도구)">+ 인카운터</button>
+    <button class="btn tiny" id="btn-rollback" title="마지막 턴 되돌리기">↶ 되돌리기</button>
     <button class="btn tiny" id="btn-leave">나가기</button>
   </div>
 
@@ -115,6 +117,14 @@
       <div class="image-box">
         <h3>삽화</h3>
         <div id="image-panel" class="image-panel"><div class="muted">아직 삽화가 없습니다</div></div>
+      </div>
+      <div class="chat-box">
+        <h3>잡담 <span class="muted" style="font-size:.7rem">(OOC)</span></h3>
+        <div class="chat-log-ooc" id="ooc-log"></div>
+        <div class="ooc-input">
+          <input type="text" id="ooc-text" placeholder="파티에게 한마디…" maxlength="500" autocomplete="off">
+          <button class="btn tiny" id="btn-ooc">전송</button>
+        </div>
       </div>
     </aside>
   </div>

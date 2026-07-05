@@ -40,7 +40,8 @@ def _make_campaign_with_chars(client, chars):
     return cid, ids
 
 
-def _recv_until(ws, mtype, limit=12):
+def _recv_until(ws, mtype, limit=40):
+    # 스트리밍 서사(narration_token) 등 중간 메시지가 많아 한도를 넉넉히 둔다
     for _ in range(limit):
         msg = ws.receive_json()
         if msg["type"] == mtype:

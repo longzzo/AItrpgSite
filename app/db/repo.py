@@ -44,19 +44,41 @@ class CharacterRepo:
         max_hp: int,
         ac: int,
         inventory: list[dict] | None = None,
+        owner_user_id: int | None = None,
+        race: str = "human",
     ) -> int:
         now = utcnow()
         cur = self.db.execute(
             """INSERT INTO characters
-               (campaign_id, name, class_name, abilities_json, hp, max_hp, ac, inventory_json, created_at, updated_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?)""",
+               (campaign_id, name, class_name, race, abilities_json, hp, max_hp, ac, inventory_json,
+                owner_user_id, created_at, updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
-                campaign_id, name, class_name,
+                campaign_id, name, class_name, race,
                 json.dumps(abilities), hp, max_hp, ac,
-                json.dumps(inventory or [], ensure_ascii=False), now, now,
+                json.dumps(inventory or [], ensure_ascii=False), owner_user_id, now, now,
             ),
         )
         return int(cur.lastrowid)
+
+    def delete(self, character_id: int) -> None:
+        # 파티/세션에 묶여 있지 않은 캐릭터만 삭제 (참조 무결성)
+        self.db.execute("DELETE FROM characters WHERE id=?", (character_id,))
+
+    def in_use(self, character_id: int) -> bool:
+        row = self.db.query_one(
+            "SELECT 1 FROM session_players WHERE character_id=? LIMIT 1", (character_id,)
+        )
+        return row is not None
+
+    def restore(self, character_id: int, snap: dict) -> None:
+        """스냅샷(턴 이전 상태)으로 캐릭터를 되돌린다 (턴 롤백용)."""
+        self.update_state(
+            character_id,
+            hp=snap.get("hp"), xp=snap.get("xp"), level=snap.get("level"),
+            max_hp=snap.get("max_hp"), alive=snap.get("alive"),
+            inventory=snap.get("inventory"), conditions=snap.get("conditions"),
+        )
 
     def get(self, character_id: int) -> Optional[dict[str, Any]]:
         row = self.db.query_one("SELECT * FROM characters WHERE id=?", (character_id,))
@@ -75,6 +97,7 @@ class CharacterRepo:
         row["inventory"] = loads(row.pop("inventory_json"), [])
         row["conditions"] = loads(row.pop("conditions_json"), [])
         row["alive"] = bool(row["alive"])
+        row.setdefault("race", "human")
         return row
 
     def update_state(
@@ -160,21 +183,35 @@ class TurnLogRepo:
         mechanics: dict,
         narration: str,
         state_delta: dict,
+        snapshot: dict | None = None,
     ) -> int:
         cur = self.db.execute(
             """INSERT INTO turn_log
-               (session_id, turn_no, player_input, intent_json, mechanics_json, narration, state_delta_json, created_at)
-               VALUES (?,?,?,?,?,?,?,?)""",
+               (session_id, turn_no, player_input, intent_json, mechanics_json, narration, state_delta_json, snapshot_json, created_at)
+               VALUES (?,?,?,?,?,?,?,?,?)""",
             (
                 session_id, turn_no, player_input,
                 json.dumps(intent, ensure_ascii=False),
                 json.dumps(mechanics, ensure_ascii=False),
                 narration,
                 json.dumps(state_delta, ensure_ascii=False),
+                json.dumps(snapshot or {}, ensure_ascii=False),
                 utcnow(),
             ),
         )
         return int(cur.lastrowid)
+
+    def last(self, session_id: int) -> Optional[dict[str, Any]]:
+        row = self.db.query_one(
+            "SELECT * FROM turn_log WHERE session_id=? ORDER BY turn_no DESC LIMIT 1", (session_id,)
+        )
+        if row:
+            row["snapshot"] = loads(row.pop("snapshot_json"), {})
+            row["mechanics"] = loads(row.pop("mechanics_json"), {})
+        return row
+
+    def delete(self, turn_log_id: int) -> None:
+        self.db.execute("DELETE FROM turn_log WHERE id=?", (turn_log_id,))
 
     def recent(self, session_id: int, limit: int) -> list[dict[str, Any]]:
         rows = self.db.query_all(

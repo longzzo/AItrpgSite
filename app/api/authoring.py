@@ -31,6 +31,7 @@ class DraftIn(BaseModel):
 class ImportIn(BaseModel):
     category: str = Field(min_length=1, max_length=40)
     content: str = Field(min_length=1)
+    campaign_id: int | None = None   # 지정 시 그 캠페인 전용 lore
 
 
 def _wrap(e: AuthoringError) -> HTTPException:
@@ -93,7 +94,7 @@ async def consistency(request: Request, session_id: int | None = None):
 @router.post("/import")
 async def import_document(body: ImportIn, request: Request):
     try:
-        return await _svc(request).import_document(body.category, body.content)
+        return await _svc(request).import_document(body.category, body.content, body.campaign_id)
     except AuthoringError as e:
         raise _wrap(e)
 

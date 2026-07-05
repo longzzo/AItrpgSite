@@ -270,8 +270,11 @@ class AuthoringService:
 
     # --- 기존 문서 import ---
 
-    async def import_document(self, category: str, content: str) -> dict[str, Any]:
-        """외부 마크다운을 data/lore/<category>.md 로 들여와 색인한다."""
+    async def import_document(self, category: str, content: str, campaign_id: int | None = None) -> dict[str, Any]:
+        """외부 마크다운을 data/lore/<category>.md 로 들여와 색인한다.
+
+        campaign_id를 주면 data/lore/c<id>/<category>.md 로 저장돼 그 캠페인에서만 검색된다.
+        """
         category = (category or "").strip().lower()
         if not CATEGORY_RE.match(category):
             raise AuthoringError(f"카테고리는 소문자/숫자/_/- 1~40자: {category!r}")
@@ -280,8 +283,9 @@ class AuthoringService:
             raise AuthoringError("내용이 비어 있음")
         if len(content) > 200_000:
             raise AuthoringError("문서가 너무 큼 (200KB 제한)")
-        self.lore_dir.mkdir(parents=True, exist_ok=True)
-        path = self.lore_dir / f"{category}.md"
+        target_dir = self.lore_dir / f"c{campaign_id}" if campaign_id else self.lore_dir
+        target_dir.mkdir(parents=True, exist_ok=True)
+        path = target_dir / f"{category}.md"
         path.write_text(content + "\n", encoding="utf-8")
         stats = await rag.resync()
-        return {"imported": str(path), "rag": stats}
+        return {"imported": str(path), "campaign_id": campaign_id, "rag": stats}

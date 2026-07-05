@@ -177,6 +177,38 @@ class LLMRouter:
                     last_err = e
         raise LLMError(f"역할 {role}: 모든 모델 실패 ({last_err})")
 
+    async def chat_stream(
+        self, role: str, messages: list[ChatMessage], *,
+        temperature: float = 0.7, max_tokens: int = 1024,
+    ):
+        """역할 라우팅 + 스트리밍. 첫 토큰 전에 실패하면 대체 백엔드로 폴백."""
+        r = self.resolved.get(role)
+        if r is None:
+            raise LLMError(f"알 수 없는 역할: {role}")
+        candidates: list[tuple[str, str]] = [(r.backend_name, r.model)]
+        if r.fallback_backend:
+            fb_model = self._auto_model(r.fallback_backend, role)
+            if fb_model:
+                candidates.append((r.fallback_backend, fb_model))
+        last_err: Optional[Exception] = None
+        for bname, model in candidates:
+            yielded = False
+            try:
+                async for piece in self.backends[bname].chat_stream(
+                    messages, model=model, temperature=temperature, max_tokens=max_tokens
+                ):
+                    yielded = True
+                    yield piece
+                return
+            except LLMError as e:
+                last_err = e
+                if yielded:
+                    return  # 이미 일부 출력됨 — 중간 실패는 종료
+                logger.warning("역할 %s: %s/%s 스트림 실패 → 폴백", role, bname, model)
+                continue
+        if last_err:
+            raise last_err
+
     async def embed(self, texts: list[str]) -> list[list[float]]:
         """embedding 역할로 라우팅된 임베딩 호출. 실패 시 LLMError."""
         r = self.resolved.get("embedding")

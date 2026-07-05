@@ -22,7 +22,7 @@ from fastapi import WebSocket
 
 from ..config import GameConfig
 from ..db.repo import Repos
-from ..engine.turn_loop import TurnEngine, TurnError, new_room_state
+from ..engine.turn_loop import TurnEngine, TurnError, build_encounter, new_room_state
 from ..rules.engine import RulesEngine
 
 logger = logging.getLogger(__name__)
@@ -215,10 +215,16 @@ class RoomManager:
             async def progress(stage: str) -> None:
                 await self.broadcast(room, {"type": "turn_progress", "stage": stage})
 
+            async def on_token(piece: str) -> None:
+                # 서사 토큰을 도착하는 대로 방 전원에게 흘려보낸다 (스트리밍)
+                await self.broadcast(room, {
+                    "type": "narration_token", "character_id": conn.character_id, "text": piece,
+                })
+
             try:
                 result = await self.engine.run_turn(
                     room.session_id, player_input,
-                    character_id=conn.character_id, progress=progress,
+                    character_id=conn.character_id, progress=progress, on_token=on_token,
                 )
             except TurnError as e:
                 raise RoomError(str(e))
@@ -240,6 +246,60 @@ class RoomManager:
                 await self.broadcast(room, {
                     "type": "combat_state", "combat": payload["combat"],
                 })
+
+    async def handle_chat(self, conn: Connection, room: Room, text: str) -> None:
+        """OOC(잡담) 채팅 — 방 전원에게 전달. 게임 상태와 무관."""
+        text = (text or "").strip()[:500]
+        if not text:
+            return
+        await self.broadcast(room, {
+            "type": "chat", "player_name": conn.player_name,
+            "character_id": conn.character_id, "text": text,
+        })
+
+    def spawn_encounter(self, code: str, cr: float, count: int, scene: str = "") -> dict[str, Any]:
+        """CR 표 기반으로 적을 생성해 방 장면에 추가 (GM 도구). 방송은 호출부에서."""
+        room = self._get_or_load_room(code)
+        session = self.repos.sessions.get(room.session_id)
+        state = session["state"] or {}
+        enemies = build_encounter(self.rules, cr, count)
+        state.setdefault("entities", [])
+        state["entities"].extend(enemies)
+        if scene:
+            state["scene"] = scene
+        self.repos.sessions.update_state(room.session_id, state)
+        return {"entities": enemies, "state_entities": state["entities"]}
+
+    async def broadcast_encounter(self, code: str, spawned: dict) -> None:
+        room = self._get_or_load_room(code)
+        session = self.repos.sessions.get(room.session_id)
+        await self.broadcast(room, {
+            "type": "encounter",
+            "new": spawned["entities"],
+            "entities": spawned["state_entities"],
+            "scene": (session["state"] or {}).get("scene", ""),
+        })
+
+    async def handle_rollback(self, conn: Connection, room: Room) -> None:
+        """마지막 턴을 취소(되돌리기). 방장 성격상 누구나 가능하되 처리 중이면 거부."""
+        if room.lock.locked():
+            raise RoomError("행동 처리 중에는 되돌릴 수 없다")
+        async with room.lock:
+            undone = self.engine.rollback_last_turn(room.session_id)
+        if not undone:
+            raise RoomError("되돌릴 턴이 없다")
+        session = self.repos.sessions.get(room.session_id)
+        state = session["state"] or {}
+        # 전투 상태도 스냅샷과 함께 복원됨 → 방에 알림
+        await self.broadcast(room, {
+            "type": "rolled_back",
+            "turn_no": undone["turn_no"],
+            "by": conn.player_name,
+            "party": self._party_view(room.session_id),
+            "entities": state.get("entities", []),
+            "combat": state.get("combat", {}),
+            "recent": self._recent_log(room.session_id),
+        })
 
     # --- 전투 상태 기계 ---
 

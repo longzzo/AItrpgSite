@@ -13,7 +13,7 @@ import socket
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -191,6 +191,7 @@ class CharacterIn(BaseModel):
     campaign_id: int
     name: str = Field(min_length=1, max_length=100)
     class_name: str = Field("fighter", max_length=50)
+    race: str = Field("human", max_length=30)
     abilities: dict[str, int]
     inventory: list[ItemIn] = Field(default_factory=list)
     armor_bonus: int = Field(0, ge=0, le=10)
@@ -232,7 +233,7 @@ def _register_routes(app: FastAPI) -> None:
         return row
 
     @app.post("/v1/characters", status_code=201)
-    async def create_character(body: CharacterIn):
+    async def create_character(body: CharacterIn, request: Request):
         rules: RulesEngine = app.state.rules
         repos: Repos = app.state.repos
         if not repos.campaigns.get(body.campaign_id):
@@ -247,10 +248,12 @@ def _register_routes(app: FastAPI) -> None:
         dex_mod = rules.ability_modifier(body.abilities["DEX"])
         hp = rules.hp_at_level(1, con_mod)
         ac = rules.compute_ac(dex_mod, body.armor_bonus)
+        user = getattr(request.state, "user", None)  # 로그인 시 소유자 기록
         char_id = repos.characters.create(
             body.campaign_id, body.name, body.class_name, body.abilities,
             hp=hp, max_hp=hp, ac=ac,
             inventory=[i.model_dump() for i in body.inventory],
+            owner_user_id=user["id"] if user else None, race=body.race,
         )
         return {"id": char_id, "hp": hp, "ac": ac, "level": 1}
 

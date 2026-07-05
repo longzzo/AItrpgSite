@@ -105,7 +105,8 @@ CREATE TABLE IF NOT EXISTS rag_chunks (
     chunk_index INTEGER NOT NULL,
     title TEXT NOT NULL,          -- "문서명 > 섹션" 표시용
     content TEXT NOT NULL,
-    embedding BLOB NOT NULL       -- float32 배열 직렬화
+    embedding BLOB NOT NULL,      -- float32 배열 직렬화
+    campaign_id INTEGER           -- 캠페인 전용 lore면 그 id, 전역이면 NULL
 );
 CREATE INDEX IF NOT EXISTS idx_rag_chunks_source ON rag_chunks(source);
 
@@ -185,6 +186,20 @@ class Database:
         self._lock = threading.RLock()
         with self._lock, self._conn:
             self._conn.executescript(SCHEMA)
+            self._migrate()
+
+    def _migrate(self) -> None:
+        """기존 DB에 나중에 추가된 컬럼을 채운다 (CREATE TABLE IF NOT EXISTS는 컬럼 추가 안 함)."""
+        adds = [
+            ("characters", "owner_user_id", "INTEGER"),        # 캐릭터 소유자 (로그인 계정)
+            ("characters", "race", "TEXT NOT NULL DEFAULT 'human'"),
+            ("turn_log", "snapshot_json", "TEXT NOT NULL DEFAULT '{}'"),  # 롤백용 이전 상태
+            ("rag_chunks", "campaign_id", "INTEGER"),          # 캠페인 전용 lore (NULL=전역)
+        ]
+        for table, col, decl in adds:
+            cols = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})")}
+            if col not in cols:
+                self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
 
     def execute(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
         with self._lock, self._conn:

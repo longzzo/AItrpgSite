@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import re
 import secrets
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
@@ -17,6 +18,8 @@ from ..db.database import Database, utcnow
 
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9가-힣_-]{2,20}$")
 PBKDF2_ITERS = 120_000
+MAX_FAILED = 5           # 이 횟수 이상 연속 실패하면 잠금
+LOCK_WINDOW_S = 300      # 잠금 유지 시간(초)
 
 
 class AuthError(Exception):
@@ -51,6 +54,7 @@ class AuthService:
         self.db = db
         self.invite_code = invite_code
         self.session_ttl = timedelta(hours=session_ttl_hours)
+        self._fails: dict[str, list[float]] = {}  # username → 최근 실패 시각들 (무차별 대입 방지)
 
     # --- 계정 ---
 
@@ -77,10 +81,25 @@ class AuthService:
 
     def login(self, username: str, password: str) -> dict[str, Any]:
         uname = (username or "").strip().lower()
+        self._check_lock(uname)
         row = self.db.query_one("SELECT * FROM users WHERE username=?", (uname,))
         if not row or not verify_password(password or "", row["password_hash"]):
+            self._record_fail(uname)
             raise AuthError("아이디 또는 비밀번호가 틀렸습니다", status=401)
+        self._fails.pop(uname, None)  # 성공 시 실패 기록 초기화
         return self._public(row)
+
+    def _check_lock(self, uname: str) -> None:
+        now = time.monotonic()
+        recent = [t for t in self._fails.get(uname, []) if now - t < LOCK_WINDOW_S]
+        self._fails[uname] = recent
+        if len(recent) >= MAX_FAILED:
+            raise AuthError(
+                f"로그인 시도가 너무 많습니다. {LOCK_WINDOW_S // 60}분 후 다시 시도하세요.", status=429
+            )
+
+    def _record_fail(self, uname: str) -> None:
+        self._fails.setdefault(uname, []).append(time.monotonic())
 
     # --- 세션 ---
 

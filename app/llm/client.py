@@ -137,6 +137,60 @@ class OpenAICompatClient:
             retryable=True,
         )
 
+    async def chat_stream(
+        self,
+        messages: list[ChatMessage],
+        *,
+        model: str,
+        temperature: float = 0.7,
+        max_tokens: int = 1024,
+    ):
+        """토큰 조각을 순차적으로 yield하는 스트리밍 chat.
+
+        레이트리밋은 지키되 재시도/폴백은 상위(router)가 담당한다 — 스트림 도중
+        실패는 되돌리기 어렵기 때문. 첫 청크 전 실패는 LLMError로 올려 상위가 폴백하게 한다.
+        """
+        payload = {
+            "model": model,
+            "messages": [m.as_dict() for m in messages],
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "stream": True,
+        }
+        await self._throttle()
+        try:
+            async with self._http.stream("POST", "/chat/completions", json=payload) as resp:
+                if resp.status_code != 200:
+                    body = await resp.aread()
+                    raise LLMError(
+                        f"[{self.name}] HTTP {resp.status_code}: {body.decode(errors='replace')[:200]}",
+                        status=resp.status_code, retryable=resp.status_code in RETRYABLE_STATUS,
+                    )
+                ctype = resp.headers.get("content-type", "")
+                if "text/event-stream" in ctype:
+                    async for line in resp.aiter_lines():
+                        line = line.strip()
+                        if not line or not line.startswith("data:"):
+                            continue
+                        data = line[5:].strip()
+                        if data == "[DONE]":
+                            break
+                        try:
+                            chunk = json.loads(data)
+                        except json.JSONDecodeError:
+                            continue
+                        choices = chunk.get("choices") or []
+                        if choices:
+                            piece = (choices[0].get("delta") or {}).get("content")
+                            if piece:
+                                yield piece
+                else:
+                    # 스트림 미지원(mock 등): 통째로 받아 한 번에 yield
+                    body = await resp.aread()
+                    yield self._read_json(body, model).text
+        except (httpx.TimeoutException, httpx.TransportError) as e:
+            raise LLMError(f"[{self.name}] 스트림 실패: {e}", retryable=True) from e
+
     async def _read_sse(self, resp: httpx.Response, model: str) -> LLMResult:
         """OpenAI 호환 SSE 스트림에서 delta.content를 이어붙여 최종 텍스트를 만든다."""
         parts: list[str] = []

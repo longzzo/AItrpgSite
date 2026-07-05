@@ -68,15 +68,21 @@ db: session_players / turn_images 테이블, sessions.room_id 활용
 - 라이브(실서버, 실 NVIDIA/Ollama): **2 WS 클라이언트 동시 접속→P1 공격→양쪽 turn_result 브로드캐스트→실 서사→이니셔티브(카이22/라라9)→순서 밖 행동 거부** 완주. 이미지: 한국어 서사→로컬 모델이 영어 SDXL 프롬프트 생성("knight, dungeon, goblins, sword clash…")→ComfyUI 미가동이라 unavailable. 프론트: 로비·캐릭터 생성·게임 3분할(시트 HP바/능력치, 파티 이니셔티브, 주사위, 삽화)·참가 흐름·모바일 반응형·콘솔 무에러.
 - 고친 것: **uvicorn WS 라이브러리 누락(websockets 설치)**, **CSS [hidden]가 display:flex에 무시되던 버그(뷰/모달 겹침) → [hidden]{display:none!important}**, NVIDIA 혼잡 시 형제 모델 순회로 폴백 5분 걸리던 것 → 혼잡(retryable) 감지 시 곧장 백엔드 폴백.
 
-## 남은 제안 (미구현 — 승인 후 진행 권장)
-| 우선순위 | 항목 | 이유(왜 지금 안 함) | 위치 |
-|---|---|---|---|
-| P2 | 긴 세션 컨텍스트 요약·압축 | LLM 요약기 추가 필요, 현재 recent N턴+재접속 복구로 충분 | turn_loop recent → 요약기 |
-| P2 | 저작/서사 응답 SSE 스트리밍 | 프론트 대공사, 지금은 progress 이벤트로 대기 표시 | api SSE + play.js |
-| P2 | 의도 추출 되묻기(clarify 액션) | 게임 흐름/취향 영향 큼, 설계 합의 필요 | engine/schemas Intent |
-| P3 | 캠페인별 lore 스코프 | rag_chunks에 campaign_id 필터 추가(현재 전역 색인) | rag/store.py |
-| P3 | turn_log 리플레이/롤백(오판 취소) | UX·정합성 설계 필요 | repo TurnLog + API |
-| P3 | NPC/인카운터 생성기(CR 표 자동검증) | 저작 모드 확장, 범위 큼 | rules/engine validate_monster 활용 |
+## 추가 기능 (2026-07-06, "다 해" 요청으로 전부 구현)
+| 기능 | 내용 | 위치 |
+|---|---|---|
+| 서사 스트리밍 | 토큰을 도착하는 대로 WS로 흘려보냄(narration_token). client.chat_stream/router.chat_stream/turn_loop on_token | llm/client·router, engine/turn_loop, multiplayer/rooms, web/play.js |
+| 되묻기(clarify) | 의도가 모호하면 상태 변화 없이 DM이 되물음 | engine/schemas Intent.clear/question, turn_loop |
+| 긴 세션 요약 | context_turns마다 지난 진행을 util 모델로 요약해 state.summary에 압축, 서사에 주입 | turn_loop._maybe_update_summary, prompts.summary_messages |
+| 인카운터 생성기 | CR 표 기반 적 생성(validate_monster 검증) + 방 방송. POST /v1/rooms/{code}/encounter | engine.build_encounter, multiplayer.spawn_encounter |
+| 턴 롤백 | turn_log에 snapshot 저장 → 마지막 턴 취소·상태 복원. WS "rollback" | repo TurnLog.snapshot, turn_loop.rollback_last_turn |
+| OOC 채팅 | 방 잡담(게임 무관). WS "chat" | multiplayer.handle_chat, web/play.js |
+| 캐릭터 소유·삭제·종족 | owner_user_id/race 컬럼, DELETE /v1/characters/{id}(본인+미사용만) | db migrate, repo, api/play |
+| 캠페인별 lore | data/lore/c<id>/ 문서는 그 캠페인에서만 검색(전역 lore와 병합) | rag/store campaign_id, hooks/rag |
+| 보안 | 로그인 5회 실패 시 5분 잠금, IP 로깅, HTTPS(터널)면 secure 쿠키 | auth/service rate limit, api/auth |
+| 주사위 연출 | 등장 애니메이션 + 크리티컬 펄스/실패 흔들림 | web/css/play.css |
+
+DB 마이그레이션: 기존 data/trpg.db도 시작 시 자동으로 새 컬럼 추가(database._migrate). 테스트 105개.
 
 ## 알려진 한계
 - **NVIDIA 무료 티어 혼잡(특히 야간)**: 서사/저작이 분 단위 지연 후 로컬 폴백(품질↓). 낮 시간 권장.

@@ -44,6 +44,17 @@ class MockBackend:
             text = self._default_response(messages)
         return LLMResult(text=text, model="mock-model", backend=self.name)
 
+    async def chat_stream(
+        self, messages: list[ChatMessage], *, model: str = "mock-model",
+        temperature: float = 0.7, max_tokens: int = 1024,
+    ):
+        """mock 스트리밍: 최종 텍스트를 몇 조각으로 나눠 순차 yield (프론트 스트리밍 경로 검증용)."""
+        result = await self.chat(messages, model=model, temperature=temperature, max_tokens=max_tokens)
+        text = result.text
+        step = max(1, len(text) // 5)
+        for i in range(0, len(text), step):
+            yield text[i : i + step]
+
     async def list_models(self) -> list[str]:
         return ["mock-model"]
 

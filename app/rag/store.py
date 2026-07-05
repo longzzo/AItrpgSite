@@ -158,11 +158,12 @@ class RagStore:
             "INSERT OR REPLACE INTO rag_docs (source, mtime, embed_model, chunk_count, indexed_at) VALUES (?,?,?,?,?)",
             (source, mtime, self.embed_model, len(chunks), utcnow()),
         )
+        campaign_id = self._campaign_of(source)  # data/lore/c<id>/... → 캠페인 전용
         self.db.execute("DELETE FROM rag_chunks WHERE source=?", (source,))
         for i, (chunk, vec) in enumerate(zip(chunks, vectors)):
             self.db.execute(
-                "INSERT INTO rag_chunks (source, chunk_index, title, content, embedding) VALUES (?,?,?,?,?)",
-                (source, i, chunk.title, chunk.content, pack_vector(vec)),
+                "INSERT INTO rag_chunks (source, chunk_index, title, content, embedding, campaign_id) VALUES (?,?,?,?,?,?)",
+                (source, i, chunk.title, chunk.content, pack_vector(vec), campaign_id),
             )
         logger.info("RAG 색인: %s (%d청크)", source, len(chunks))
 
@@ -173,9 +174,17 @@ class RagStore:
         except ValueError:
             return path.resolve().as_posix()
 
+    @staticmethod
+    def _campaign_of(source: str) -> int | None:
+        """경로에 /c<id>/ 세그먼트가 있으면 그 캠페인 전용, 아니면 전역(None)."""
+        for seg in source.split("/"):
+            if re.fullmatch(r"c\d+", seg):
+                return int(seg[1:])
+        return None
+
     # --- 검색 ---
 
-    async def search(self, query: str, top_k: int | None = None) -> list[Hit]:
+    async def search(self, query: str, top_k: int | None = None, campaign_id: int | None = None) -> list[Hit]:
         if not self.cfg.enabled or not query.strip():
             return []
         k = top_k or self.cfg.top_k
@@ -186,7 +195,16 @@ class RagStore:
             return []
         qfeats = _lexical_features(query)
         w = self.cfg.lexical_weight
-        rows = self.db.query_all("SELECT source, title, content, embedding FROM rag_chunks")
+        # 전역 문서 + (지정 시) 해당 캠페인 전용 문서만
+        if campaign_id is None:
+            rows = self.db.query_all(
+                "SELECT source, title, content, embedding FROM rag_chunks WHERE campaign_id IS NULL"
+            )
+        else:
+            rows = self.db.query_all(
+                "SELECT source, title, content, embedding FROM rag_chunks WHERE campaign_id IS NULL OR campaign_id=?",
+                (campaign_id,),
+            )
         scored = [
             Hit(
                 source=r["source"], title=r["title"], content=r["content"],
@@ -198,9 +216,9 @@ class RagStore:
         scored.sort(key=lambda h: h.score, reverse=True)
         return [h for h in scored[:k] if h.score >= self.cfg.min_score]
 
-    async def retrieve_context(self, query: str, top_k: int | None = None) -> str:
+    async def retrieve_context(self, query: str, top_k: int | None = None, campaign_id: int | None = None) -> str:
         """턴 루프/저작에 주입할 참고자료 문자열. 없으면 ''."""
-        hits = await self.search(query, top_k)
+        hits = await self.search(query, top_k, campaign_id)
         if not hits:
             return ""
         parts = [f"[{h.title}] (관련도 {h.score:.2f})\n{h.content}" for h in hits]

@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 from typing import Any, Awaitable, Callable, Optional
 
@@ -20,7 +21,7 @@ from ..llm.types import extract_json, strip_thinking
 from ..rules.dice import DiceEngine
 from ..rules.engine import RulesEngine
 from .coherence import check_coherence
-from .prompts import intent_messages, narration_messages
+from .prompts import intent_messages, narration_messages, summary_messages
 from .schemas import Intent, TurnResult
 
 logger = logging.getLogger(__name__)
@@ -38,6 +39,27 @@ def _make_entity(rules: RulesEngine, name: str, cr: float, damage_dice: str) -> 
         "attack_bonus": ref.attack_bonus, "damage_dice": damage_dice,
         "hostile": True, "alive": True,
     }
+
+
+_MONSTER_NAMES = {
+    0.25: ("goblin", "1d6+1"), 0.5: ("orc", "1d8+2"), 1: ("dire wolf", "2d6+2"),
+    2: ("ogre", "2d8+4"), 3: ("young wyvern", "2d10+3"), 5: ("troll", "3d6+4"),
+}
+
+
+def build_encounter(rules: RulesEngine, cr: float, count: int = 1) -> list[dict[str, Any]]:
+    """CR 표 범위 안에서 적 count마리를 생성. 표를 벗어나면 가장 가까운 CR로 클램프."""
+    ref = rules.cr_stats(cr)
+    base_name, dmg = _MONSTER_NAMES.get(ref.cr, (f"cr{ref.cr}-beast", "1d8+2"))
+    count = max(1, min(int(count), 8))
+    enemies = []
+    for i in range(1, count + 1):
+        name = base_name if count == 1 else f"{base_name}-{i}"
+        ent = _make_entity(rules, name, ref.cr, dmg)
+        # CR 밸런스 표를 실제로 검증 (설계 불변식)
+        assert rules.validate_monster(ref.cr, ent["hp"], ent["ac"], ref.damage_per_round) is None
+        enemies.append(ent)
+    return enemies
 
 
 def new_session_state(rules: RulesEngine) -> dict[str, Any]:
@@ -86,6 +108,7 @@ class TurnEngine:
         player_input: str,
         character_id: int | None = None,
         progress: Optional[Callable[[str], Awaitable[None]]] = None,
+        on_token: Optional[Callable[[str], Awaitable[None]]] = None,
     ) -> TurnResult:
         """한 턴 실행. character_id로 행동 주체를 지정하면 멀티플레이 파티원이 행동한다.
 
@@ -111,8 +134,11 @@ class TurnEngine:
             raise TurnError("이 캠페인의 캐릭터가 아님")
 
         state = session["state"] or {}
+        summary = state.get("summary", "")
         turn_no = self.repos.turns.next_turn_no(session_id)
         recent = self.repos.turns.recent(session_id, self.cfg.context_turns)
+        # 롤백용 스냅샷: 이 턴이 바꾸기 전의 캐릭터·장면 상태 (깊은 복사)
+        snapshot = {"character": self._rollback_char(character), "state": copy.deepcopy(state)}
 
         async def _report(stage: str) -> None:
             if progress:
@@ -130,8 +156,8 @@ class TurnEngine:
         if verdict.feasible == "no":
             mechanics = {"type": "blocked", "reason": verdict.reason, "summary": f"행동 차단: {verdict.reason}"}
             await _report("narrating")
-            narration = await self._narrate(player_input, mechanics, character, state, recent, rag_context)
-            self.repos.turns.append(session_id, turn_no, player_input, {}, mechanics, narration, {})
+            narration = await self._narrate(player_input, mechanics, character, state, recent, rag_context, summary, on_token)
+            self.repos.turns.append(session_id, turn_no, player_input, {}, mechanics, narration, {}, snapshot)
             result = TurnResult(
                 session_id=session_id, turn_no=turn_no, player_input=player_input,
                 blocked=True, mechanics=mechanics, narration=narration,
@@ -143,6 +169,18 @@ class TurnEngine:
         # 2) 의도 추출 (유틸 LLM) — 실패해도 게임은 계속: 보수적 기본 의도
         await _report("intent")
         intent = await self._extract_intent(player_input, character, state)
+
+        # 2.5) 되묻기: 의도가 모호하면 상태를 바꾸지 않고 DM이 되묻는다
+        if intent.action_type == "clarify" or not intent.clear:
+            question = intent.question or "무엇을 하려는지 조금 더 구체적으로 말해줄래?"
+            result = TurnResult(
+                session_id=session_id, turn_no=turn_no, player_input=player_input,
+                clarify=True, question=question, narration=f"[DM] {question}",
+                character=self._char_summary(character),
+            )
+            await multiplayer.broadcast_turn_result(session_id, result.model_dump())
+            return result
+
         if verdict.feasible == "roll":
             intent.needs_roll = True
 
@@ -153,14 +191,16 @@ class TurnEngine:
         # 4) 캐릭터/세션 상태 갱신 (DB 반영은 서사 이전 — 서사는 실패해도 상태는 확정)
         self._apply_delta(character, state, state_delta)
 
-        # 5) DM 서사화 (위에서 검색한 RAG 컨텍스트 재사용)
+        # 5) DM 서사화 (위에서 검색한 RAG 컨텍스트·요약 재사용, 토큰 스트리밍 지원)
         await _report("narrating")
-        narration = await self._narrate(player_input, mechanics, character, state, recent, rag_context)
+        narration = await self._narrate(player_input, mechanics, character, state, recent, rag_context, summary, on_token)
 
         # 6) 기록 + 확장 훅
-        self.repos.turns.append(session_id, turn_no, player_input, intent.model_dump(), mechanics, narration, state_delta)
+        self.repos.turns.append(session_id, turn_no, player_input, intent.model_dump(), mechanics, narration, state_delta, snapshot)
+        # 긴 게임 대비: 주기적으로 지난 진행을 요약해 state에 접어둔다 (컨텍스트 압축)
+        await self._maybe_update_summary(session_id, state, summary, turn_no)
         self.repos.sessions.update_state(session_id, state)
-        # 이미지 훅: 트리거 판정에 필요한 컨텍스트를 함께 전달 (3단계에서 실구현)
+        # 이미지 훅: 트리거 판정에 필요한 컨텍스트를 함께 전달
         await imagegen.on_narration(session_id, turn_no, narration, mechanics=mechanics, state=state)
 
         result = TurnResult(
@@ -170,6 +210,47 @@ class TurnEngine:
         )
         await multiplayer.broadcast_turn_result(session_id, result.model_dump())
         return result
+
+    @staticmethod
+    def _rollback_char(c: dict) -> dict:
+        return {
+            "id": c["id"], "hp": c["hp"], "max_hp": c["max_hp"], "xp": c["xp"],
+            "level": c["level"], "alive": c["alive"],
+            "inventory": copy.deepcopy(c.get("inventory", [])),
+            "conditions": copy.deepcopy(c.get("conditions", [])),
+        }
+
+    async def _maybe_update_summary(self, session_id: int, state: dict, prev_summary: str, turn_no: int) -> None:
+        """context_turns 마다 지난 진행을 요약해 state['summary']에 저장."""
+        window = self.cfg.context_turns
+        if turn_no <= window or turn_no % window != 0:
+            return
+        # 이번 요약 대상: 방금까지의 최근 window개 (요약 + 최근으로 기억 유지)
+        turns = self.repos.turns.recent(session_id, window)
+        try:
+            result = await self.router.chat(
+                "util", summary_messages(prev_summary, turns, self.cfg.language),
+                temperature=0.2, max_tokens=500,
+            )
+            text = strip_thinking(result.text).strip()
+            if text:
+                state["summary"] = text[:2000]
+        except Exception as e:
+            logger.warning("세션 요약 실패(무시): %s", e)
+
+    def rollback_last_turn(self, session_id: int) -> Optional[dict]:
+        """마지막 턴을 취소하고 그 직전 상태로 되돌린다. 되돌린 턴 번호 반환(없으면 None)."""
+        last = self.repos.turns.last(session_id)
+        if not last:
+            return None
+        snap = last.get("snapshot") or {}
+        char_snap = snap.get("character")
+        if char_snap and char_snap.get("id"):
+            self.repos.characters.restore(char_snap["id"], char_snap)
+        if "state" in snap:
+            self.repos.sessions.update_state(session_id, snap["state"])
+        self.repos.turns.delete(last["id"])
+        return {"turn_no": last["turn_no"]}
 
     # --- 내부 단계 ---
 
@@ -373,17 +454,31 @@ class TurnEngine:
 
     async def _narrate(
         self, player_input: str, mechanics: dict, character: dict, state: dict,
-        recent: list[dict], rag_context: str = "",
+        recent: list[dict], rag_context: str = "", summary: str = "",
+        on_token: Optional[Callable[[str], Awaitable[None]]] = None,
     ) -> str:
+        messages = narration_messages(
+            player_input, mechanics, character, state, recent,
+            language=self.cfg.language, rag_context=rag_context, summary=summary,
+        )
         try:
+            if on_token is not None:
+                # 스트리밍: 토큰이 도착하는 대로 콜백으로 흘려보낸다 (대기 UX 개선)
+                parts: list[str] = []
+                async for piece in self.router.chat_stream(
+                    "narrative", messages, temperature=0.8, max_tokens=1024
+                ):
+                    parts.append(piece)
+                    try:
+                        await on_token(piece)
+                    except Exception:
+                        pass
+                text = strip_thinking("".join(parts))
+                if text.strip():
+                    return text
+                # 스트림이 빈 경우 비스트림으로 한 번 더
             result = await self.router.chat(
-                "narrative",
-                narration_messages(
-                    player_input, mechanics, character, state, recent,
-                    language=self.cfg.language, rag_context=rag_context,
-                ),
-                temperature=0.8,
-                max_tokens=1024,
+                "narrative", messages, temperature=0.8, max_tokens=1024
             )
             return strip_thinking(result.text)
         except Exception as e:
